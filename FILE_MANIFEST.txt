@@ -1,0 +1,118 @@
+MEDSAVANA GIT PUSH SECURITY HOOK - FILE MANIFEST
+Version: 1.0.0
+Created: 2026-04-15
+
+=== CORE FILES ===
+
+hooks/pre-push (6.4 KB)
+  - Cross-platform bash script (Windows Git Bash, macOS, Linux)
+  - Validates remote URL against allowed patterns (SSH and HTTPS)
+  - Logs all push attempts (allowed and blocked)
+  - Automatic 10MB log rotation
+  - Must run on every `git push`
+
+=== WINDOWS DEPLOYMENT ===
+
+windows/Install-GitSecurity.ps1 (8.1 KB)
+  - PowerShell 5.1 installer, runs as SYSTEM
+  - Copies hook to C:\ProgramData\GitSecurityHook\hooks\
+  - Sets system-level git config core.hooksPath
+  - Configures ACL (Users=ReadOnly, Admins/SYSTEM=FullControl)
+  - Creates install manifest with SHA256 for verification
+
+windows/Detect-GitSecurity.ps1 (2.6 KB)
+  - Intune Proactive Remediation detection script
+  - Performs 5 compliance checks (manifest, hook file, version, SHA256, git config)
+  - Exit 0 = compliant, Exit 1 = non-compliant (trigger remediation)
+  - Used by Intune for hourly compliance monitoring
+
+windows/Remediate-GitSecurity.ps1 (7.4 KB)
+  - Intune Proactive Remediation remediation script
+  - Idempotent re-installation (safe to run multiple times)
+  - Adds lastRemediatedAt timestamp to manifest
+  - Same function as Install script, separate file for Intune scheduling
+
+=== MACOS DEPLOYMENT ===
+
+macos/install-git-security.sh (5.9 KB)
+  - Bash installer, runs as root
+  - Installs hook to /etc/git-security/hooks/
+  - Detects and configures multiple git installations:
+    * /usr/bin/git (Xcode Command Line Tools)
+    * /opt/homebrew/bin/git (Homebrew Apple Silicon)
+    * /usr/local/bin/git (Homebrew Intel)
+  - Creates install manifest with SHA256
+
+macos/detect-git-security.sh (1.9 KB)
+  - Bash detection script, runs as root
+  - Mirrors Windows detection logic
+  - Exit 0 = compliant, Exit 1 = non-compliant
+  - Used by Intune Custom Attributes for daily checks
+
+=== LINUX DEPLOYMENT ===
+
+linux/install-git-security.sh (5.7 KB)
+  - Bash installer, runs as root
+  - Installs hook to /etc/git-security/hooks/
+  - Configures /usr/bin/git and /usr/local/bin/git
+  - Uses sha256sum (not shasum, macOS-specific)
+  - Deployable via Ansible, Chef, or manual deployment
+
+=== DOCUMENTATION ===
+
+README.md (9.2 KB)
+  - Complete user-facing documentation
+  - Features, architecture, log locations
+  - Deployment instructions for all platforms
+  - Testing procedures
+  - Security considerations and edge cases
+  - Troubleshooting guide
+
+INTUNE_DEPLOYMENT.md (new file)
+  - Step-by-step Intune deployment guide
+  - Win32 App packaging and configuration
+  - Proactive Remediation setup
+  - macOS deployment instructions
+  - Linux deployment alternatives
+  - Monitoring and verification
+  - Rollback procedures
+
+FILE_MANIFEST.txt
+  - This file - inventory of all deliverables
+
+=== ALLOWED URLS ===
+
+The hook permits pushes to:
+
+SSH:   git@bitbucket.org:medsavana/[repo-name][.git]
+HTTPS: https://[user@]bitbucket.org/medsavana/[repo-name][.git]
+
+All other remotes (GitHub, GitLab, personal Bitbucket, self-hosted) are blocked.
+
+=== LOG LOCATIONS ===
+
+Windows: %LOCALAPPDATA%\GitSecurityHook\git-push-audit.log
+macOS:   ~/.git-security/git-push-audit.log
+Linux:   ~/.git-security/git-push-audit.log
+
+Format: TIMESTAMP | USER | ACTION | REMOTE_NAME | REMOTE_URL | REPO_PATH | refs:N
+
+=== DEPLOYMENT MATRIX ===
+
+Platform  | Deployment Method           | Run As  | Frequency     | Status Script
+---------|------------------------------|---------|---------------|-------------------
+Windows  | Intune Win32 App             | SYSTEM  | Once (install)| Detect-GitSecurity.ps1
+Windows  | Intune Proactive Remediation | SYSTEM  | Every 1 hour  | Built-in detection
+macOS    | Intune Shell Script          | Root    | Daily         | detect-git-security.sh
+Linux    | Ansible / Manual / Systemd   | Root    | N/A           | (run installer)
+
+=== VERSION ===
+
+Hook Version:     1.0.0
+Release Date:     2026-04-15
+Last Updated:     2026-04-15
+Status:           Production Ready
+
+=== SUPPORT ===
+
+Email: itsecurity@medsavana.com

@@ -129,12 +129,17 @@ configure_git_system() {
     fi
 }
 
-# Check common Linux git paths
+# Detect git installations and capture the first one for the manifest
+GIT_EXE=""
 if [[ -x /usr/bin/git ]]; then
+    GIT_EXE="/usr/bin/git"
     configure_git_system /usr/bin/git "${HOOK_DIR}"
 fi
 
-if [[ -x /usr/local/bin/git ]]; then
+if [[ -x /usr/local/bin/git && -z "${GIT_EXE}" ]]; then
+    GIT_EXE="/usr/local/bin/git"
+    configure_git_system /usr/local/bin/git "${HOOK_DIR}"
+elif [[ -x /usr/local/bin/git ]]; then
     configure_git_system /usr/local/bin/git "${HOOK_DIR}"
 fi
 
@@ -145,7 +150,9 @@ cat > "${MANIFEST_FILE}" << MANIFEST_EOF
 {
   "version": "${HOOK_VERSION}",
   "installedAt": "$(date -u +"%Y-%m-%dT%H:%M:%S+00:00")",
-  "hookFile": "${HOOK_FILE}",
+  "hookPath": "${HOOK_FILE}",
+  "hooksDir": "${HOOK_DIR}",
+  "gitExe": "${GIT_EXE}",
   "hookSha256": "${HOOK_SHA256}"
 }
 MANIFEST_EOF
