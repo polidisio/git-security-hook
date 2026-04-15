@@ -202,6 +202,48 @@ sudo bash ./linux/install-git-security.sh
 # Same verification steps as macOS
 ```
 
+## Uninstallation / Rollback
+
+If you need to remove the Git Security Hook from a machine:
+
+### macOS
+
+```bash
+# Manual uninstall
+sudo bash ./macos/uninstall-git-security.sh
+
+# Via Intune: Create a shell script deployment with this command
+# Run as: Root
+# Execution frequency: Once (on demand)
+```
+
+### Windows
+
+```powershell
+# Manual uninstall
+powershell.exe -ExecutionPolicy Bypass -NoProfile -File .\windows\Uninstall-GitSecurity.ps1
+
+# Via Intune: Add to existing Win32 App
+# Uninstall command: powershell.exe -ExecutionPolicy Bypass -NoProfile -File Uninstall-GitSecurity.ps1
+# Install behavior: System
+```
+
+### Linux
+
+```bash
+# Manual uninstall
+sudo bash ./linux/uninstall-git-security.sh
+
+# Via Ansible:
+# - name: Uninstall Medsavana Git security hook
+#   script: linux/uninstall-git-security.sh
+#   become: yes
+```
+
+**Note:** Uninstall scripts are idempotent — running them multiple times is safe. User audit logs in `~/.git-security/` are preserved for forensic purposes.
+
+---
+
 ## File Structure
 
 ```
@@ -211,12 +253,15 @@ ScriptWrapper/
 ├── windows/
 │   ├── Install-GitSecurity.ps1           # Win32 App installer (SYSTEM)
 │   ├── Detect-GitSecurity.ps1            # Detection script (Intune)
-│   └── Remediate-GitSecurity.ps1         # Remediation script (Intune)
+│   ├── Remediate-GitSecurity.ps1         # Remediation script (Intune)
+│   └── Uninstall-GitSecurity.ps1         # Uninstall script (SYSTEM)
 ├── macos/
 │   ├── install-git-security.sh           # macOS installer (root)
-│   └── detect-git-security.sh            # Detection script
+│   ├── detect-git-security.sh            # Detection script
+│   └── uninstall-git-security.sh         # Uninstall script (root)
 ├── linux/
-│   └── install-git-security.sh           # Linux installer (root)
+│   ├── install-git-security.sh           # Linux installer (root)
+│   └── uninstall-git-security.sh         # Uninstall script (root)
 └── README.md                             # This file
 ```
 
