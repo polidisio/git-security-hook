@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# MEDSAVANA_SECURITY_HOOK_VERSION=1.0.0
+# Git pre-push security hook - blocks pushes to unauthorized remotes.
+# Managed by IT Security. Do not modify. Changes will be detected and remediated.
+# Support: itsecurity@medsavana.com
+
+set -euo pipefail
+
+# ─── CONSTANTS ───────────────────────────────────────────────────────────────
+readonly HOOK_VERSION="1.0.0"
+readonly ALLOWED_ORG="medsavana"
+readonly ALLOWED_HOST="bitbucket.org"
+
+# Patterns anchored at both ends
+readonly PATTERN_SSH='^git@bitbucket\.org:medsavana/[A-Za-z0-9_][A-Za-z0-9_.-]*(\.git)?$'
+readonly PATTERN_HTTPS='^https://([A-Za-z0-9._~%-]+@)?bitbucket\.org/medsavana/[A-Za-z0-9_][A-Za-z0-9_.-]*(\.git)?$'
+
+readonly LOG_MAX_BYTES=10485760  # 10 MB
+
+# ─── DETECT OS AND SET LOG PATH ───────────────────────────────────────────────
+# On Windows, Git for Windows bash sets MSYSTEM and LOCALAPPDATA
+if [[ -n "${MSYSTEM:-}" || "${OSTYPE:-}" == "msys" || "${OSTYPE:-}" == "cygwin" ]]; then
+    # Windows via Git for Windows
+    # LOCALAPPDATA is set by Windows and passed through to bash environment
+    LOG_DIR="${LOCALAPPDATA}/GitSecurityHook"
+else
+    # macOS / Linux
+    LOG_DIR="${HOME}/.git-security"
+fi
+
+LOG_FILE="${LOG_DIR}/git-push-audit.log"
+
+# ─── CAPTURE STDIN IMMEDIATELY ───────────────────────────────────────────────
+# Must drain stdin first regardless of outcome to prevent pipe errors.
+# Each line is: <local-ref> SP <local-sha1> SP <remote-ref> SP <remote-sha1>
+STDIN_DATA=$(cat)
+REFS_COUNT=$(echo "${STDIN_DATA}" | grep -c '[^[:space:]]' || true)
+
+# ─── ARGUMENTS ───────────────────────────────────────────────────────────────
+REMOTE_NAME="${1:-unknown}"
+REMOTE_URL="${2:-}"
+
+# ─── CONTEXT ─────────────────────────────────────────────────────────────────
+TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%S+00:00")
+GIT_USER=$(whoami 2>/dev/null || echo "${USERNAME:-unknown}")
+REPO_PATH=$(git rev-parse --show-toplevel 2>/dev/null || echo "${PWD:-unknown}")
+
+# ─── ENSURE LOG DIRECTORY ────────────────────────────────────────────────────
+mkdir -p "${LOG_DIR}" 2>/dev/null || echo "[git-hook] WARNING: could not create ${LOG_DIR}" >&2
+
+# ─── LOG ROTATION ────────────────────────────────────────────────────────────
+rotate_log_if_needed() {
+    if [[ -f "${LOG_FILE}" ]]; then
+        local size
+        # stat is not portable across macOS/Linux/Windows-bash; use wc -c instead
+        size=$(wc -c < "${LOG_FILE}" 2>/dev/null || echo 0)
+        if (( size >= LOG_MAX_BYTES )); then
+            mv -f "${LOG_FILE}" "${LOG_FILE}.1" 2>/dev/null || true
+        fi
+    fi
+}
+
+# ─── WRITE LOG ───────────────────────────────────────────────────────────────
+write_log() {
+    local action="$1"
+    rotate_log_if_needed
+    printf '%s | %s | %s | %s | %s | %s | refs:%d\n' \
+        "${TIMESTAMP}" \
+        "${GIT_USER}" \
+        "${action}" \
+        "${REMOTE_NAME}" \
+        "${REMOTE_URL}" \
+        "${REPO_PATH}" \
+        "${REFS_COUNT}" \
+        >> "${LOG_FILE}" || echo "[git-hook] WARNING: could not write to ${LOG_FILE}" >&2
+    # Log write failures are non-blocking (fail-safe) but visible on stderr.
+    # Security enforcement must not be blocked by a logging failure (e.g., disk full).
+    # The push decision has already been made before this function is called.
+}
+
+# ─── URL VALIDATION ──────────────────────────────────────────────────────────
+is_allowed_remote() {
+    local url="$1"
+
+    # Guard against empty URL - deny if git did not pass a URL
+    [[ -z "${url}" ]] && return 1
+
+    # SSH: git@bitbucket.org:medsavana/<repo>[.git]
+    if echo "${url}" | grep -qE "${PATTERN_SSH}" 2>/dev/null; then
+        return 0
+    fi
+
+    # HTTPS: https://[user@]bitbucket.org/medsavana/<repo>[.git]
+    if echo "${url}" | grep -qE "${PATTERN_HTTPS}" 2>/dev/null; then
+        return 0
+    fi
+
+    return 1
+}
+
+# ─── CHAIN TO LOCAL HOOK ─────────────────────────────────────────────────────
+chain_to_local_hook() {
+    local toplevel
+    toplevel=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+
+    local local_hook="${toplevel}/.git/hooks/pre-push"
+
+    if [[ -f "${local_hook}" && -x "${local_hook}" ]]; then
+        echo "${STDIN_DATA}" | "${local_hook}" "${REMOTE_NAME}" "${REMOTE_URL}"
+        return $?
+    fi
+
+    return 0
+}
+
+# ─── MAIN ────────────────────────────────────────────────────────────────────
+if is_allowed_remote "${REMOTE_URL}"; then
+    write_log "ALLOWED"
+    chain_to_local_hook
+    exit $?
+else
+    write_log "BLOCKED"
+    echo "" >&2
+    echo "╔══════════════════════════════════════════════════════════════╗" >&2
+    echo "║           GIT PUSH BLOCKED BY SECURITY POLICY               ║" >&2
+    echo "╚══════════════════════════════════════════════════════════════╝" >&2
+    echo "" >&2
+    echo "  Remote:  ${REMOTE_URL}" >&2
+    echo "" >&2
+    echo "  Pushes are only permitted to:" >&2
+    echo "    SSH:   git@bitbucket.org:medsavana/<repo>" >&2
+    echo "    HTTPS: https://bitbucket.org/medsavana/<repo>" >&2
+    echo "" >&2
+    echo "  This event has been logged." >&2
+    echo "  Contact itsecurity@medsavana.com if you believe this is an error." >&2
+    echo "" >&2
+    exit 1
+fi
